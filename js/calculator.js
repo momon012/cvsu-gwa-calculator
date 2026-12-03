@@ -15,6 +15,13 @@
   const rules = window.CVSU_RULE_FUNCTIONS;
   const storage = window.CVSU_STORAGE;
 
+  const initial = storage.read(storage.DRAFT);
+  let expected = initial.raw;
+  let dirty = false;
+  let revision = 0;
+  let queue = Promise.resolve();
+  let savingSemester = false;
+  const metadata = new WeakMap();
   let nextRowId = 1;
 
   function createRow(subject) {
@@ -27,6 +34,7 @@
 
     const rowId = nextRowId++;
     const tr = document.createElement("tr");
+    metadata.set(tr, row);
     tr.dataset.rowId = String(rowId);
 
     const nameCell = document.createElement("td");
@@ -207,6 +215,7 @@
 
     subjectRows.forEach(function (row) {
       subjects.push({
+        ...metadata.get(row),
         name: row.querySelector('[data-field="name"]').value,
         units: row.querySelector('[data-field="units"]').value,
         grade: row.querySelector('[data-field="grade"]').value,
@@ -256,10 +265,18 @@
   }
 
   function saveDraft() {
-    storage.saveDraft({
-      subjects: readSubjects(),
-      semesterName: semesterNameInput.value
+    const version = ++revision;
+    dirty = true;
+    const draft = { ...initial.value, subjects: readSubjects(), semesterName: semesterNameInput.value };
+    queue = queue.then(async () => {
+      const status = await storage.saveDraft(expected, draft);
+      if (status === "valid") {
+        expected = JSON.stringify(draft);
+        if (version === revision) dirty = false;
+      }
+      storage.report(storage.DRAFT, status);
     });
+    return queue;
   }
 
   function validateAndSave() {
@@ -274,10 +291,12 @@
   }
 
   function restoreDraft() {
-    const draft = storage.loadDraft();
+    const draft = initial.value;
+    storage.report(storage.DRAFT, initial.state);
 
     if (!draft || !Array.isArray(draft.subjects)) {
-      addRow();
+      createRow();
+      updateResults();
       return;
     }
 
@@ -285,7 +304,8 @@
       typeof draft.semesterName === "string" ? draft.semesterName : "";
 
     if (draft.subjects.length === 0) {
-      addRow();
+      createRow();
+      updateResults();
       return;
     }
 
@@ -301,6 +321,7 @@
       }
 
       createRow({
+        ...subject,
         name: subject.name,
         units: subject.units,
         grade: subject.grade,
@@ -328,8 +349,9 @@
     saveDraft();
   });
 
-  saveSemesterForm.addEventListener("submit", function (event) {
+  saveSemesterForm.addEventListener("submit", async function (event) {
     event.preventDefault();
+    if (savingSemester) return;
 
     const semesterName = semesterNameInput.value.trim();
     if (semesterName === "") {
@@ -368,24 +390,37 @@
       return;
     }
 
-    const data = storage.loadData();
-    data.semesters.push({
-      id: "semester-" + Date.now(),
-      name: semesterName,
-      subjects: subjects
-    });
-
-    if (!storage.saveData(data)) {
+    savingSemester = true;
+    const savedRevision = revision;
+    const status = await storage.changeSemester({ name: semesterName, subjects }, false);
+    savingSemester = false;
+    if (status !== "valid") {
+      storage.report(storage.DATA, status);
       saveStatus.textContent = "The semester could not be saved.";
       return;
     }
-
+    storage.report(storage.DATA, status);
+    if (savedRevision !== revision) {
+      saveStatus.textContent = "Semester saved. Your newer edits are still here.";
+      return;
+    }
     semesterNameInput.value = "";
     subjectsBody.replaceChildren();
     updateResults();
-    storage.saveDraft({ subjects: [], semesterName: "" });
+    saveDraft();
     saveStatus.textContent = "Semester saved.";
   });
 
+  window.addEventListener("beforeunload", event => {
+    if (dirty) { event.preventDefault(); event.returnValue = ""; }
+  });
+  window.addEventListener("storage", event => {
+    if (event.key === storage.DRAFT || event.key === null) {
+      const current = storage.read(storage.DRAFT);
+      storage.report(storage.DRAFT, current.raw !== expected ? "conflict" : current.state);
+    }
+    if (event.key === storage.DATA || event.key === null) storage.loadData();
+  });
+  storage.migrate().then(status => storage.report(storage.DATA, status));
   restoreDraft();
 })();

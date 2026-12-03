@@ -47,3 +47,12 @@ The current site uses static HTML, CSS, and classic JavaScript. Each page loads 
 - Verify history totals and subject details, delete/cancel, stale tabs, rejected storage writes, and malformed data recovery. Check that valid existing data survives.
 - Verify Planner manual and saved-data flows, stale output and target boundaries. Verify Honors no-data, saved GWA, 4.00 grades, configured cutoffs and transferee inputs. Record policy-dependent expectations as pending until confirmed.
 - For UI changes, compare the affected pages at 360px and desktop and check keyboard use, focus, and status announcements. Record which checks ran and which remain unverified.
+# Phase 1 storage conventions
+
+Use CVSU_STORAGE.read(key) when the operation depends on the read state. Only missing or fully valid storage permits academic writes. A partially readable snapshot is for display only. Keep raw text available for export. The current envelope stays unversioned and accepts explicit version 1. Other declared versions are protected.
+
+All semester mutations reload the current collection under the gwaData Web Lock when available. Use changeSemester with the original displayed record for deletion. Compare its ID and complete validated snapshot before writing. Draft writers must provide the exact previously observed raw text. Keep the per-tab draft queue ordered. Browsers without Web Locks use immediate compare-before-write and read-back verification. These checks cannot guarantee atomicity with other tabs or older code.
+
+Identifier migration saves one verified raw copy at gwaData.phase1.original before replacing gwaData. A different existing backup blocks another migration. Preserve unknown JSON properties. A free-form draft field may contain incomplete input. Recovery notices offer an original-text download. Review the exported file offline before undertaking any manual repair. A migration backup can also be saved from the browser storage inspector. Keep originals until restored data has been verified.
+
+Run the storage and isolated browser checks described in README.md for persistence and navigation changes.

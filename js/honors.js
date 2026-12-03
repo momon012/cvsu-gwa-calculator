@@ -278,7 +278,7 @@
 
   useSavedGwaButton.addEventListener("click", function () {
     const savedGwa = getCumulativeSavedGwa();
-    if (savedGwa === null) {
+    if (!Number.isFinite(savedGwa)) {
       manualGwaInput.value = "";
       replaceStrongText(gwaCondition, "GWA range: ", "Waiting for GWA");
       honorReasons.replaceChildren();
@@ -311,4 +311,9 @@
   });
 
   updateEligibility();
+  window.addEventListener("storage", event => {
+    if (event.key !== storage.DATA && event.key !== null) return;
+    updateEligibility();
+  });
+  storage.migrate().then(status => storage.report(storage.DATA, status));
 })();

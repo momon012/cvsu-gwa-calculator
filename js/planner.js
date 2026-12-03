@@ -151,6 +151,11 @@
     }
 
     const currentGwa = weightedTotal / countedUnits;
+    if (!Number.isFinite(currentGwa)) {
+      neededResult.textContent = "--";
+      neededMessage.textContent = "Saved totals exceed the supported numeric range.";
+      return;
+    }
     currentGwaInput.value = rules.roundGWA(currentGwa).toFixed(2);
     unitsCompletedInput.value = String(countedUnits);
     validateFields();
@@ -212,4 +217,11 @@
   });
 
   populateHonors();
+  window.addEventListener("storage", event => {
+    if (event.key !== storage.DATA && event.key !== null) return;
+    storage.loadData();
+    neededResult.textContent = "--";
+    neededMessage.textContent = "Saved semesters changed. Use Fill from saved semesters to refresh.";
+  });
+  storage.migrate().then(status => storage.report(storage.DATA, status));
 })();

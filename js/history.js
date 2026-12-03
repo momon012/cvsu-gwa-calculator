@@ -12,6 +12,7 @@
   const rules = window.CVSU_RULE_FUNCTIONS;
   const storage = window.CVSU_STORAGE;
 
+  let selected = null;
   function getSemesterSubjects(semester) {
     if (!semester || !Array.isArray(semester.subjects)) {
       return [];
@@ -81,19 +82,19 @@
     details.append(list);
   }
 
-  function createDeleteConfirmation(row, semesterIndex) {
+  function createDeleteConfirmation(row, semester) {
     const container = document.createElement("div");
     container.className = "delete-confirmation";
 
     const prompt = document.createElement("p");
-    prompt.textContent = "Delete this semester?";
+    prompt.textContent = "Delete " + semester.name + "?";
 
     const confirmButton = document.createElement("button");
     confirmButton.type = "button";
     confirmButton.className = "button-secondary";
     confirmButton.textContent = "Confirm delete";
     confirmButton.addEventListener("click", function () {
-      deleteSemester(semesterIndex);
+      deleteSemester(semester);
     });
 
     const cancelButton = document.createElement("button");
@@ -101,9 +102,11 @@
     cancelButton.className = "button-secondary";
     cancelButton.textContent = "Cancel";
     cancelButton.addEventListener("click", function () {
+      selected = null;
       container.hidden = true;
       const deleteButton = row.querySelector(".delete-semester");
       deleteButton.hidden = false;
+      deleteButton.focus();
     });
 
     container.append(prompt, confirmButton, cancelButton);
@@ -111,8 +114,9 @@
     return container;
   }
 
-  function createSemesterRow(semester, semesterIndex) {
+  function createSemesterRow(semester, editable) {
     const row = document.createElement("tr");
+    row.dataset.id = semester.id;
     const summary = getSemesterSummary(semester);
 
     const nameCell = document.createElement("td");
@@ -126,7 +130,7 @@
 
     const gwaCell = document.createElement("td");
     gwaCell.textContent =
-      summary.gwa === null
+      !Number.isFinite(summary.gwa)
         ? "--"
         : rules.roundGWA(summary.gwa).toFixed(2);
 
@@ -138,13 +142,16 @@
     const actionCell = document.createElement("td");
     const deleteButton = document.createElement("button");
     deleteButton.type = "button";
+    deleteButton.disabled = !editable;
     deleteButton.className = "delete-semester button-secondary";
     deleteButton.textContent = "Delete";
 
-    const confirmation = createDeleteConfirmation(row, semesterIndex);
+    const confirmation = createDeleteConfirmation(row, semester);
     deleteButton.addEventListener("click", function () {
+      selected = semester;
       deleteButton.hidden = true;
       confirmation.hidden = false;
+      confirmation.querySelector("button").focus();
     });
 
     actionCell.append(deleteButton, confirmation);
@@ -152,24 +159,14 @@
     return row;
   }
 
-  function deleteSemester(semesterIndex) {
-    const data = storage.loadData();
-
-    if (
-      semesterIndex < 0 ||
-      semesterIndex >= data.semesters.length
-    ) {
-      renderHistory();
-      return;
-    }
-
-    data.semesters.splice(semesterIndex, 1);
-    storage.saveData(data);
-    renderHistory();
+  async function deleteSemester(semester) {
+    const status = await storage.changeSemester(semester, true);
+    if (["valid", "removed", "changed"].includes(status)) renderHistory();
+    storage.report(storage.DATA, status);
+    if (status === "valid") document.getElementById("history-heading").focus();
   }
 
-  function renderCumulativeGwa() {
-    const data = storage.loadData();
+  function renderCumulativeGwa(data) {
     const allSubjects = [];
 
     data.semesters.forEach(function (semester) {
@@ -188,29 +185,52 @@
     const gwa = rules.computeGWA(countedSubjects);
     cumulativeUnits.textContent = String(countedUnits);
     cumulativeGwa.textContent =
-      gwa === null ? "--" : rules.roundGWA(gwa).toFixed(2);
+      !Number.isFinite(gwa) ? "--" : rules.roundGWA(gwa).toFixed(2);
   }
 
   function renderHistory() {
-    const data = storage.loadData();
+    const snapshot = storage.read(storage.DATA);
+    storage.report(storage.DATA, snapshot.state);
+    const data = snapshot.value;
+    selected = null;
     historyBody.replaceChildren();
 
     if (data.semesters.length === 0) {
       historyEmpty.hidden = false;
       historyTableSection.hidden = true;
-      renderCumulativeGwa();
+      renderCumulativeGwa(data);
       return;
     }
 
     historyEmpty.hidden = true;
     historyTableSection.hidden = false;
 
-    data.semesters.forEach(function (semester, semesterIndex) {
-      historyBody.append(createSemesterRow(semester, semesterIndex));
+    data.semesters.forEach(function (semester) {
+      historyBody.append(createSemesterRow(semester, snapshot.state === "valid"));
     });
 
-    renderCumulativeGwa();
+    renderCumulativeGwa(data);
   }
 
+  window.addEventListener("storage", event => {
+    if (event.key !== null && event.key !== storage.DATA) return;
+    const previous = selected;
+    renderHistory();
+    if (!previous) return;
+    const latest = storage.read(storage.DATA);
+    if (latest.state !== "valid" && latest.state !== "missing") return;
+    const match = latest.value.semesters.find(record => record.id === previous.id);
+    if (JSON.stringify(match) === JSON.stringify(previous)) {
+      const row = Array.from(historyBody.children).find(item => item.dataset.id === previous.id);
+      row.querySelector(".delete-semester").click();
+    } else {
+      storage.report(storage.DATA, match ? "changed" : "removed");
+      document.getElementById("history-heading").focus();
+    }
+  });
   renderHistory();
+  storage.migrate().then(status => {
+    renderHistory();
+    storage.report(storage.DATA, status);
+  });
 })();
